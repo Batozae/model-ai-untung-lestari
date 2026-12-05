@@ -5,3 +5,4 @@ joblib
 fastapi
 uvicorn
 python-dotenv
+openpyxl
