@@ -4,7 +4,7 @@ import pytest
 
 from genai import explain as ex
 
-# ---------------------------------------------------------------- data contoh
+# data contoh
 
 V0_TIDAK_BERMAKNA = {
     "ranking": [
@@ -93,7 +93,7 @@ def cek_format(out):
     assert "simulasi" in out["penjelasan"].lower()
 
 
-# ---------------------------------------------------------------- 1. tidak ada pengepul
+# 1. tidak ada pengepul
 
 def test_01_ranking_kosong(monkeypatch):
     monkeypatch.delenv("GENAI_API_KEY")
@@ -112,7 +112,7 @@ def test_02_field_ranking_hilang_dan_input_aneh(monkeypatch):
         assert out["sumber"] == "template"
 
 
-# ---------------------------------------------------------------- 2. ada pengepul
+# 2. ada pengepul
 
 def test_03_ada_pengepul_selisih_tidak_bermakna_template(monkeypatch):
     monkeypatch.delenv("GENAI_API_KEY")
@@ -161,7 +161,7 @@ def test_08_template_sendiri_lolos_aturan():
         assert ex._cek_jawaban(ex._template(hasil), hasil) is None
 
 
-# ---------------------------------------------------------------- 3. LLM berhasil
+# 3. LLM berhasil
 
 def test_09_llm_berhasil(monkeypatch):
     panggilan = llm_menjawab(monkeypatch, JAWABAN_BAIK_V0)
@@ -177,7 +177,7 @@ def test_10_markdown_dirapikan(monkeypatch):
     assert out["sumber"] == "llm" and "*" not in out["penjelasan"]
 
 
-# ---------------------------------------------------------------- 4. API gagal
+# 4. API gagal
 
 def test_11_api_error(monkeypatch):
     llm_error(monkeypatch, ConnectionError("jaringan putus"))
@@ -222,7 +222,7 @@ def test_15_jawaban_kosong(monkeypatch):
     assert ex.explain(V0_TIDAK_BERMAKNA)["sumber"] == "template"
 
 
-# ---------------------------------------------------------------- 5. LLM melanggar aturan
+# 5. LLM melanggar aturan
 
 @pytest.mark.parametrize("jawaban, alasan", [
     (JAWABAN_BAIK_V0.replace("67,3%", "67,3%, selisih 0,5 poin dari B"), "angka baru"),
@@ -242,7 +242,7 @@ def test_16_jawaban_melanggar_ditolak(monkeypatch, jawaban, alasan):
     assert out["sumber"] == "template", alasan
     
 @pytest.mark.parametrize("jawaban", [
-    JAWABAN_BAIK_V0[:-30],  # terpotong di tengah kata
+    JAWABAN_BAIK_V0[:-30],
     "Data simulasi. selisih BELUM BERMAKNA? Fact says sudah bermakna): Handled properly. Rule",
 ])
 def test_17_jawaban_terpotong_atau_bocor_ditolak(monkeypatch, jawaban):

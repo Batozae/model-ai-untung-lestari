@@ -1,40 +1,25 @@
-"""Pemuatan dan penyaringan data."""
+"""Pemuatan data sintetis. Data asli tidak dipakai di alur sistem."""
+from pathlib import Path
 import pandas as pd
 
+PATH = Path("data/processed/dataset_sintetis_rendemen.csv")
 TARGET = "rendemen"
-FEATURES = ["pengepul", "harga_beli_kg", "oven", "berat_kg"]
-CAT = ["pengepul", "oven"]
-NUM = ["harga_beli_kg", "berat_kg"]
+CAT = ["pengepul"]
+NUM = ["harga_beli_kg"]
+FEATURES = CAT + NUM
 
-REAL_PATH = "data/raw/Data Asli UD Untung Lestari.xlsx"
-SYN_PATH = "data/processed/Data Sintetis UD Untung Lestari.xlsx"
+def load_synthetic(path=PATH) -> pd.DataFrame:
+    df = pd.read_csv(path)
+    assert (df["sumber"] == "Sintetis").all(), "Ada baris non-sintetis"
+    assert not df[FEATURES + [TARGET]].isna().any().any()
+    return df
 
+def split(df):
+    """Memakai kolom `split` dari Data Science (urut waktu 70/15/15)."""
+    return (df[df.split == "train"].copy(),
+            df[df.split == "validasi"].copy(),
+            df[df.split == "test"].copy())
 
-def load_real(path=REAL_PATH):
-    """93 nota tunggal yang layak (data operasional nyata UD Untung Lestari)."""
-    df = pd.read_excel(path, sheet_name="Data Bersih")
-    cat = df["catatan_kualitas"].fillna("")
-    df = df[
-        (df["tipe_nota"] == "Tunggal")
-        & df["nama_asli"].notna()
-        & df[TARGET].notna()
-        & ~cat.str.contains("tanda_plus")  # baris Pak Sumbi yang bermasalah (dikecualikan oleh pihak Data Science)
-    ].copy()
-    df = df.rename(columns={"nama_asli": "pengepul"})
-    df["outlier"] = df["catatan_kualitas"].fillna("").str.contains("outlier_rendemen")
-    df["sumber"] = "Asli"
-    return df.reset_index(drop=True)
-
-
-def load_synthetic(path=SYN_PATH):
-    """1.500 baris sintetis untuk uji pipeline/layanan, belum kesimpulan."""
-    df = pd.read_excel(path, sheet_name="Data Sintesis")
-    df["outlier"] = df["catatan_kualitas"].fillna("") == "outlier_rendemen"
-    return df.sort_values("tanggal").reset_index(drop=True)
-
-
-def split_time(df, train=0.70, valid=0.15):
-    """Pembagian berurut waktu: 70/15/15 untuk data sintetis."""
-    n = len(df)
-    a, b = int(n * train), int(n * (train + valid))
-    return df.iloc[:a], df.iloc[a:b], df.iloc[b:]
+def harga_tipikal(df) -> pd.Series:
+    """Harga tiap pengepul: untuk Mode 1 dan isian Mode 2."""
+    return df.groupby("pengepul")["harga_beli_kg"].mean().round(0)
