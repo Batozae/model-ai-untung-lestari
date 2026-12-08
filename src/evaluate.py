@@ -1,62 +1,30 @@
-"""Evaluasi: repeated 5-fold CV x20 pada data asli; uji berurut waktu pada data sintetis."""
-import numpy as np
 import pandas as pd
-from sklearn.base import clone
-from sklearn.metrics import mean_absolute_error, mean_squared_error
-from sklearn.model_selection import RepeatedKFold
+from sklearn.metrics import mean_absolute_error as mae, mean_squared_error
+from .pipeline import SPECS, make_model, columns, eligible
 
-from src.data import FEATURES, TARGET, load_real, load_synthetic, split_time
-from src.pipeline import SEED, make_models
+def _fit_predict(name, tr, ev):
+    m, cols = make_model(name), columns(name) or ["harga_beli_kg"]
+    m.fit(tr[cols], tr["rendemen"])
+    return m.predict(ev[cols])
 
+def tabel_ablasi(tr, va, te):
+    rows = []
+    for n in SPECS:
+        r = {"model": n, "eligible": eligible(n)}
+        for tag, ev in (("val", va), ("test", te)):
+            p = _fit_predict(n, tr, ev)
+            r[f"MAE_{tag}"] = mae(ev.rendemen, p) * 100
+            r[f"RMSE_{tag}"] = mean_squared_error(ev.rendemen, p) ** 0.5 * 100
+            r[f"MAEbiaya_{tag}"] = mae(ev.harga_beli_kg / ev.rendemen, ev.harga_beli_kg / p)
+        rows.append(r)
+    R = pd.DataFrame(rows)
+    b = R.loc[R.model == "baseline_rata2"].iloc[0]
+    R["perbaikan_val_%"] = (1 - R.MAE_val / b.MAE_val) * 100
+    R["perbaikan_test_%"] = (1 - R.MAE_test / b.MAE_test) * 100
+    return R
 
-def rmse(y, p):
-    return mean_squared_error(y, p) ** 0.5
-
-
-def cv_real(df, n_splits=5, n_repeats=20):
-    """Skor per model (dalam persen rendemen)."""
-    X, y = df[FEATURES], df[TARGET]
-    rows = {}
-    for name, model in make_models().items():
-        mae, rm = [], []
-        for tr, te in RepeatedKFold(n_splits=n_splits, n_repeats=n_repeats, random_state=SEED).split(X):
-            m = clone(model).fit(X.iloc[tr], y.iloc[tr])
-            p = m.predict(X.iloc[te])
-            mae.append(mean_absolute_error(y.iloc[te], p) * 100)
-            rm.append(rmse(y.iloc[te], p) * 100)
-        rows[name] = {"MAE": np.mean(mae), "RMSE": np.mean(rm), "MAE_sd_fold": np.std(mae)}
-    res = pd.DataFrame(rows).T
-    res["perbaikan_MAE_vs_baseline_%"] = (1 - res["MAE"] / res.loc["baseline_rata2", "MAE"]) * 100
-    return res.round(3)
-
-
-def pick_model(res, tol=0.1):
-    """Aturan pemilihan: MAE terkecil; jika selisih <tol poin, pilih yang paling sederhana."""
-    cand = res.drop(index="baseline_rata2")
-    best = cand["MAE"].min()
-    return cand[cand["MAE"] <= best + tol].index[0]
-
-
-def test_synthetic(df):
-    """Hanya untuk memeriksa pipeline/layanan."""
-    tr, va, te = split_time(df)
-    out = {}
-    for name, model in make_models().items():
-        m = clone(model).fit(tr[FEATURES], tr[TARGET])
-        out[name] = {
-            "MAE_valid": mean_absolute_error(va[TARGET], m.predict(va[FEATURES])) * 100,
-            "MAE_test": mean_absolute_error(te[TARGET], m.predict(te[FEATURES])) * 100,
-        }
-    return pd.DataFrame(out).T.round(3)
-
-
-if __name__ == "__main__":
-    real = load_real()
-    print(f"Data asli layak: {len(real)} nota | outlier: {int(real.outlier.sum())}\n")
-    for label, d in [("SEMUA BARIS", real), ("TANPA OUTLIER", real[~real.outlier])]:
-        res = cv_real(d)
-        print(f"== Data asli, repeated 5-fold x20, {label} (n={len(d)})")
-        print(res.to_string())
-        print("Model terpilih:", pick_model(res), "\n")
-    print("== Data sintetis, uji urut waktu 70/15/15 (hanya cek pipeline)")
-    print(test_synthetic(load_synthetic()).to_string())
+def pick_model(R, tol=0.1):
+    c = R[R.eligible]
+    dekat = c[c.MAE_val - c.MAE_val.min() < tol]
+    urut = {n: i for i, n in enumerate(SPECS)}
+    return min(dekat.model, key=urut.get)

@@ -26,4 +26,4 @@ if __name__ == "__main__":
         out = explain(hasil)
         print(f"[{nama}] sumber={out['sumber']} ({time.monotonic() - mulai:.1f} s)")
         print(out["penjelasan"], "\n")
-        time.sleep(5)  # jaga-jaga batas request per menit tier gratis
+        time.sleep(5)

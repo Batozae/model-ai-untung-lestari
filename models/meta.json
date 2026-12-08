@@ -1,0 +1,32 @@
+{
+  "model_version": "ridge_pengepul_harga-sintetis-v1",
+  "data_basis": "sintetis",
+  "model": "ridge_pengepul_harga",
+  "fitur": [
+    "pengepul",
+    "harga_beli_kg"
+  ],
+  "sd_galat_rendemen": 0.017480672988413753,
+  "harga_tipikal": {
+    "Bu Sriyati": 7167.0,
+    "Bu Wartini": 7255.0,
+    "Pak Hartono": 7253.0,
+    "Pak Karnadi": 7150.0,
+    "Pak Rohmat": 7223.0,
+    "Pak Suyitno": 7266.0,
+    "Pak Tohari": 7313.0,
+    "Pak Widodo": 7201.0
+  },
+  "n_nota": {
+    "Bu Sriyati": 195,
+    "Bu Wartini": 201,
+    "Pak Hartono": 199,
+    "Pak Karnadi": 233,
+    "Pak Rohmat": 237,
+    "Pak Suyitno": 211,
+    "Pak Tohari": 213,
+    "Pak Widodo": 203
+  },
+  "harga_min": 6700,
+  "harga_max": 7650
+}

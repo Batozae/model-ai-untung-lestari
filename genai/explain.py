@@ -24,7 +24,7 @@ try:
     from dotenv import load_dotenv
 
     load_dotenv()
-except ImportError:  # python-dotenv opsional; env var biasa tetap terbaca
+except ImportError:
     pass
 
 log = logging.getLogger(__name__)
@@ -38,7 +38,6 @@ _klien = {}
 
 
 def _cfg() -> dict:
-    """Dibaca tiap panggilan supaya .env/env var bisa diganti tanpa restart saat uji."""
     def angka(nama, bawaan):
         try:
             return float(os.getenv(nama, bawaan))
@@ -53,7 +52,7 @@ def _cfg() -> dict:
     }
 
 
-# ---------------------------------------------------------------- format angka
+# format angka
 
 def _num(x: Any) -> Optional[float]:
     if isinstance(x, bool):
@@ -65,7 +64,6 @@ def _num(x: Any) -> Optional[float]:
 
 
 def _pct(x: Any) -> Optional[str]:
-    """0.673 -> '67,3%'. Nilai > 1.5 dianggap sudah dalam persen."""
     v = _num(x)
     if v is None:
         return None
@@ -96,10 +94,9 @@ def _teks(x: Any) -> Optional[str]:
     return s or None
 
 
-# ---------------------------------------------------------------- baca hasil rank
+# baca hasil rank
 
 def _baris(hasil: dict) -> list[dict]:
-    """Normalisasi daftar ranking (v0 dan v1) jadi dict dengan teks siap pakai."""
     rank = hasil.get("ranking")
     if not isinstance(rank, list):
         return []
@@ -147,14 +144,16 @@ def _rincian(b: dict) -> str:
     return ", ".join(bagian)
 
 
-def _dasar_urutan(baris: list[dict]) -> str:
+def _dasar_urutan(baris: list[dict], hasil: Optional[dict] = None) -> str:
+    if isinstance(hasil, dict) and hasil.get("urut") == "rendemen":
+        return "perkiraan rendemen, dari yang paling tinggi"
     if any(b["biaya"] for b in baris):
         return "biaya per kg padi pecah kulit, dari yang paling kecil"
     return "perkiraan rendemen, dari yang paling tinggi"
 
 
 def _fakta(hasil: dict) -> str:
-    """Lembar FAKTA untuk prompt. Semua angka yang boleh dipakai LLM ada di sini."""
+    """Lembar fakta untuk prompt. Semua angka yang boleh dipakai LLM ada di sini."""
     baris = _baris(hasil)
     t = ["Status data: SIMULASI (data sintetis, bukan catatan asli UD Untung Lestari)."]
     harga = _rp(hasil.get("harga_beli_kg"))
@@ -183,7 +182,7 @@ def _fakta(hasil: dict) -> str:
     return "\n".join(t)
 
 
-# ---------------------------------------------------------------- template
+# template
 
 def _template(hasil: dict) -> str:
     if not isinstance(hasil, dict):
@@ -219,7 +218,7 @@ def _template(hasil: dict) -> str:
     return " ".join(t)
 
 
-# ---------------------------------------------------------------- prompt
+# prompt
 
 INSTRUKSI = """Kamu membantu Mas Eko, pemilik usaha penggilingan padi UD Untung Lestari, \
 membaca hasil perbandingan pengepul gabah dari sistem. Tugasmu hanya menjelaskan ulang FAKTA \
@@ -248,7 +247,7 @@ def _prompt(hasil: dict) -> str:
     return f"FAKTA:\n{_fakta(hasil)}\n\nTulis penjelasannya untuk Mas Eko."
 
 
-# ---------------------------------------------------------------- cek jawaban LLM
+# cek jawaban LLM
 
 _RE_ANGKA = re.compile(r"\d+(?:[.,]\d+)*")
 _KATA_SEBAB = r"karena|sebab|disebabkan|menyebabkan|penyebab|akibat|akibatnya|mengakibatkan|" \
@@ -265,7 +264,6 @@ def _kata_terlarang(jawaban: str, fakta: str, pola: str) -> list[str]:
 
 
 def _cek_jawaban(jawaban: str, hasil: dict) -> Optional[str]:
-    """None bila lolos; selain itu alasan penolakan (untuk log)."""
     if not jawaban or len(jawaban) < 40:
         return "jawaban kosong/terlalu pendek"
     if len(jawaban) > MAKS_KARAKTER:
@@ -292,14 +290,14 @@ def _cek_jawaban(jawaban: str, hasil: dict) -> Optional[str]:
     return None
 
 
-# ---------------------------------------------------------------- panggil LLM
+# panggil LLM
 
 def _panggil_llm(prompt: str, cfg: dict) -> str:
     """Satu kali panggil Gemini tanpa retry. Melempar exception bila gagal."""
     from google import genai
     from google.genai import types
 
-    batas_s = max(cfg["timeout_s"], 10)  # Gemini menolak batas waktu < 10 detik
+    batas_s = max(cfg["timeout_s"], 10)
     kunci = (cfg["api_key"], batas_s)
     if kunci not in _klien:
         _klien[kunci] = genai.Client(
@@ -340,7 +338,7 @@ def explain(hasil: dict) -> dict:
         hasil = {}
     try:
         cadangan = {"penjelasan": _template(hasil), "sumber": "template"}
-    except Exception:  # pengaman terakhir: bentuk input sangat aneh
+    except Exception:
         log.exception("template gagal")
         return {"penjelasan": "Ini masih data simulasi. Penjelasan belum tersedia.",
                 "sumber": "template"}
@@ -358,7 +356,7 @@ def explain(hasil: dict) -> dict:
     except FutureTimeout:
         log.warning("genai: timeout > %.1f s, pakai template", cfg["timeout_s"])
         return cadangan
-    except Exception as e:  # jaringan, 4xx/5xx, SDK belum terpasang, dll.
+    except Exception as e:
         if _kuota_habis(e):
             _jeda_sampai = time.monotonic() + cfg["jeda_s"]
             log.warning("genai: kuota habis (429), jeda %.0f s", cfg["jeda_s"])
