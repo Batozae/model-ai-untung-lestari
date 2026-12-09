@@ -100,6 +100,42 @@ Model Ridge adalah regresi linear. Dalam rupiah, biaya per kg yang diperkirakan 
 - Untuk peringkat pengepul, rentang biaya dihitung dari rata-rata semua nota pengepul itu, jadi jauh lebih sempit.
 - Rentang peringkat itu tidak memperhitungkan ketidakpastian pengaruh harga. Ia juga tidak memperhitungkan bahwa ciri tiap pengepul hanyalah hasil satu kali undian seed.
 
+**Hasil lengkap di data uji.** Selain MAE, tabel di bawah memuat RMSE (selisih yang lebih menghukum kesalahan besar) dan rata-rata selisih biaya per kg per nota.
+
+| Model                                | MAE (poin) | RMSE (poin) | Selisih biaya per kg (Rp) |
+| ------------------------------------ | ---------- | ----------- | ------------------------- |
+| Baseline (rata-rata)                 | 1,688      | 2,100       | 275                       |
+| `ridge_harga`                        | 1,375      | 1,702       | 224                       |
+| `ridge_pengepul`                     | 1,553      | 1,896       | 253                       |
+| **`ridge_pengepul_harga`** (dipilih) | 1,301      | 1,601       | 212                       |
+| `ridge_semua`                        | 1,303      | 1,606       | 213                       |
+| Random Forest                        | 1,349      | 1,660       | 220                       |
+| Gradient Boosting                    | 1,289      | 1,595       | 210                       |
+
+**Penyetelan hyperparameter.** Parameter alpha pada Ridge dicoba dari 0,01 sampai 1000 dan dipilih di data validasi.
+
+| alpha       | MAE validasi | MAE uji |
+| ----------- | ------------ | ------- |
+| 0,01        | 1,376        | 1,302   |
+| 0,1         | 1,376        | 1,302   |
+| 1 (dipakai) | 1,375        | 1,301   |
+| 10          | 1,371        | 1,302   |
+| 100         | 1,357        | 1,316   |
+| 1000        | 1,414        | 1,423   |
+
+Alpha 100 terbaik di validasi, tetapi selisihnya hanya 0,018 poin (di bawah batas 0,1) dan hasilnya lebih buruk di data uji. Karena itu alpha tetap 1. Penyetelan tidak memperbaiki model. Wajar, karena modelnya hanya punya dua fitur dan hasilnya sudah dekat dengan batas yang bisa dicapai (lihat atas). Augmentasi data tidak dipakai: data sintetis sudah bisa dibuat sebanyak apa pun, dan augmentasi tidak menambah informasi yang bukan dari aturan pembuatnya.
+
+**Validasi terhadap kunci jawaban data sintetis.** Karena data dibuat dari aturan yang diketahui, kita bisa mengecek apakah model menemukan aturan itu (`python -m src.validasi`).
+
+- Pengaruh harga yang ditemukan model: 6,95e-5 per rupiah. Yang ditanam: 7e-5.
+- Peringkat pengepul menurut biaya per kg: korelasi Spearman 0,93, Kendall tau 0,86. Pengepul termurah cocok, dan 2 dari 3 pengepul teratas cocok.
+- Pengepul yang tertukar urutannya adalah yang biayanya memang nyaris sama, dan di aplikasi ditandai "hampir sama".
+- Rentang 95% untuk satu nota memuat 98% nilai sebenarnya di data uji, jadi sedikit lebih lebar dari seharusnya, bukan lebih sempit.
+
+Kunci jawaban ini berasal dari pembuat data. Hasil ini membuktikan model menemukan aturan data, bukan bahwa model akan akurat di usaha nyata.
+
+**Keseimbangan data.** Tugas ini regresi, jadi tidak ada kelas yang perlu diseimbangkan. Jumlah nota per pengepul sudah cukup merata (231 sampai 293).
+
 **Belum dihitung:** biaya per kg baru berisi harga gabah ÷ rendemen. Ongkos giling, pelet, dan pengangkutan belum termasuk.
 
 ## 5. Layanan API
@@ -138,7 +174,35 @@ Cara kerjanya:
 
 Ada 25 uji otomatis di `genai/test_explain.py`. Uji itu tidak memanggil API sungguhan, jadi tidak memakai kuota. Untuk mencoba dengan API asli, jalankan `python -m genai.cek_live`.
 
-## 7. Cara menjalankan
+## 7. Sumber dan pustaka
+
+**Data.**
+
+- Data sintetis `dataset_sintetis_rendemen.csv`: dibuat tim Data Science (notebook `Data_Sintetis_UD_Untung_Lestari.ipynb`, seed 20261207).
+- Kalibrasi parameter data sintetis: statistik ringkas dari catatan penggilingan UD Untung Lestari (rata-rata dan sebaran harga beli, berat, rendemen, pengaruh harga, proporsi oven). Data asli tidak disertakan di repository dan tidak dipakai untuk melatih model.
+- `dasar_sintetis.csv`: parameter yang ditanam pembuat data, hanya dipakai untuk validasi.
+
+**Pustaka Python** (semuanya sumber terbuka):
+
+| Pustaka       | Dipakai untuk                                                 | Tautan                                     |
+| ------------- | ------------------------------------------------------------- | ------------------------------------------ |
+| scikit-learn  | pipeline, model Ridge/Random Forest/Gradient Boosting, metrik | https://scikit-learn.org                   |
+| pandas        | pengolahan data                                               | https://pandas.pydata.org                  |
+| NumPy         | perhitungan numerik                                           | https://numpy.org                          |
+| SciPy         | korelasi peringkat pada validasi                              | https://scipy.org                          |
+| joblib        | menyimpan model                                               | https://joblib.readthedocs.io              |
+| FastAPI       | REST API                                                      | https://fastapi.tiangolo.com               |
+| Uvicorn       | server untuk FastAPI                                          | https://www.uvicorn.org                    |
+| Pydantic      | validasi isian API                                            | https://docs.pydantic.dev                  |
+| python-dotenv | membaca file `.env`                                           | https://github.com/theskumar/python-dotenv |
+| google-genai  | memanggil API Gemini                                          | https://github.com/googleapis/python-genai |
+| pytest        | uji otomatis                                                  | https://pytest.org                         |
+
+**Layanan.** Google Gemini API (model `gemini-3.5-flash-lite`) untuk fitur penjelasan: https://ai.google.dev
+
+Versi pustaka yang dipakai tercantum di `requirements.txt`.
+
+## 8. Cara menjalankan
 
 Ambil kode dan siapkan lingkungan Python:
 
