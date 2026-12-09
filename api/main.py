@@ -6,16 +6,20 @@ from typing import Literal, Optional
 import joblib
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
-
-def rp(x):
-    return "Rp" + f"{x:,.0f}".replace(",", ".")
 
 PERINGATAN = ("DATA SIMULASI: angka ini berasal dari data contoh buatan, bukan data usaha "
               "UD Untung Lestari. Pakai sebagai gambaran, bukan patokan pasti.")
 Z = 1.96
-S = {}
+S = {}  # state: model, meta
+
+
+def rp(x):
+    """Format rupiah gaya Indonesia: 10728 -> Rp10.728"""
+    return "Rp" + f"{x:,.0f}".replace(",", ".")
 
 
 @asynccontextmanager
@@ -33,7 +37,7 @@ app = FastAPI(title="Rekomendasi Pengepul UD Untung Lestari", version="1.0", lif
 
 def _siap():
     if not S:
-        raise HTTPException(503, "Layanan prediksi belum siap. Coba lagi sebentar lagi.")
+        raise HTTPException(503, "Layanan perkiraan belum siap. Coba lagi sebentar lagi.")
     return S["model"], S["meta"]
 
 
@@ -56,13 +60,13 @@ def _catatan_harga(meta, harga):
 
 
 class PrediksiIn(BaseModel):
-    pengepul: str
-    harga_beli_kg: float = Field(gt=3000, lt=15000)
+    pengepul: str = Field(examples=["Pak Tohari"], description="Nama persis seperti di GET /v1/pengepul")
+    harga_beli_kg: float = Field(gt=3000, lt=15000, examples=[7300], description="Rupiah per kg gabah")
 
 
 class Penawaran(BaseModel):
-    pengepul: str
-    harga_beli_kg: float = Field(gt=3000, lt=15000)
+    pengepul: str = Field(examples=["Pak Tohari"])
+    harga_beli_kg: float = Field(gt=3000, lt=15000, examples=[7500])
 
 
 class RankIn(BaseModel):
@@ -71,8 +75,43 @@ class RankIn(BaseModel):
     top_k: Optional[int] = Field(default=None, ge=1, le=50)
 
 
+CONTOH_RANK = {
+    "mode1": {"summary": "Mode 1: harga biasa tiap pengepul", "value": {}},
+    "mode2": {"summary": "Mode 2: simulasi harga tawaran hari ini",
+              "value": {"penawaran": [{"pengepul": "Pak Tohari", "harga_beli_kg": 7500},
+                                      {"pengepul": "Bu Sriyati", "harga_beli_kg": 7000}],
+                        "urut": "biaya", "top_k": 3}},
+}
+
+
 class ExplainIn(BaseModel):
     hasil: dict
+
+
+@app.exception_handler(RequestValidationError)
+async def isian_tidak_valid(request: Request, exc: RequestValidationError):
+    """Ubah pesan validasi FastAPI (Inggris, teknis) menjadi kalimat Indonesia."""
+    pesan = []
+    for e in exc.errors():
+        kolom = ".".join(str(p) for p in e["loc"] if p != "body")
+        tipe, nama = e["type"], kolom.split(".")[-1]
+        if tipe == "missing":
+            teks = f"kolom '{kolom}' wajib diisi"
+        elif tipe in ("greater_than", "less_than", "greater_than_equal", "less_than_equal"):
+            teks = {"harga_beli_kg": "harga beli harus antara Rp3.000 dan Rp15.000 per kg",
+                    "top_k": "top_k harus antara 1 dan 50"}.get(nama, f"nilai '{kolom}' di luar batas")
+        elif tipe == "literal_error":
+            teks = f"isi '{kolom}' tidak dikenal"
+        elif tipe in ("json_invalid", "model_attributes_type"):
+            teks = "format isian tidak valid (periksa kurung dan koma pada JSON)"
+        elif "type" in tipe or "parsing" in tipe:
+            teks = f"isi '{kolom}' tidak sesuai jenis datanya"
+        else:
+            teks = f"isi '{kolom}' tidak valid"
+        pesan.append({"kolom": kolom, "pesan": teks})
+    return JSONResponse(status_code=422, content={
+        "detail": "Isian tidak valid: " + "; ".join(p["pesan"] for p in pesan) + ".",
+        "kesalahan": pesan})
 
 
 @app.get("/health")
@@ -94,7 +133,7 @@ def daftar_pengepul():
 
 @app.post("/v1/predict-rendemen")
 def predict_rendemen(x: PrediksiIn):
-    """Prediksi satu nota: rentang memakai SD keliru per nota (lebar)."""
+    """Prediksi SATU nota: rentang memakai SD galat per nota (lebar)."""
     model, meta = _siap()
     _cek_pengepul(meta, x.pengepul)
     p = float(_prediksi(model, meta, [x.pengepul], [x.harga_beli_kg])[0])
@@ -108,8 +147,8 @@ def predict_rendemen(x: PrediksiIn):
 
 
 @app.post("/v1/rank-pengepul")
-def rank_pengepul(x: RankIn):
-    """Peringkat: rentang memakai kesalahan baku rata-rata pengepul (SD keliru / akar n)."""
+def rank_pengepul(x: RankIn = Body(openapi_examples=CONTOH_RANK)):
+    """Peringkat: rentang memakai galat baku rata-rata pengepul (SD galat / akar n)."""
     model, meta = _siap()
     harga = dict(meta["harga_tipikal"])
     sumber = {p: "tipikal" for p in harga}
@@ -138,14 +177,14 @@ def rank_pengepul(x: RankIn):
     terbaik = min(baris, key=lambda b: b["biaya_per_kg_pk"])
     for i, b in enumerate(baris, 1):
         b["rank"] = i
-        b["setara_terbaik"] = b["rentang_biaya"][0] <= terbaik["rentang_biaya"][1]
+        b["setara_terbaik"] = b["rentang_biaya"][0] <= terbaik["rentang_biaya"][1]  # rentang beririsan
     lain = [b for b in baris if b is not terbaik]
     bermakna = bool(lain) and all(b["rentang_biaya"][0] > terbaik["rentang_biaya"][1] for b in lain)
     n_setara = sum(b["setara_terbaik"] for b in baris)
-    catatan = ("Pengepul terbaik jelas lebih murah dari yang lain." if bermakna else
-               f"Selisih biaya {n_setara} pengepul terbaik masih terlalu kecil untuk dipastikan. "
-               "Pilih saja yang paling cocok, misalnya yang paling dekat atau paling sering "
-               "memberi harga bagus.")
+    catatan = ("Pengepul ini tampak paling murah dibanding yang lain." if bermakna else
+               f"Biaya {n_setara} pengepul hampir sama, jadi belum bisa dipastikan mana yang "
+               "paling murah. Pilih berdasarkan pertimbangan lain, misalnya jarak atau "
+               "kebiasaan kerja sama.")
     catatan_harga = [c for c in (_catatan_harga(meta, t.harga_beli_kg)
                                  for t in (x.penawaran or [])) if c]
     if x.top_k:
@@ -157,10 +196,11 @@ def rank_pengepul(x: RankIn):
 
 
 def _template(hasil: dict) -> str:
+    """Jaring pengaman terakhir bila genai.explain tidak bisa dipakai."""
     r = hasil.get("ranking") or []
     if not r:
         return "Belum ada hasil yang bisa dijelaskan."
-    b = min(r, key=lambda z: z["biaya_per_kg_pk"])
+    b = min(r, key=lambda z: z["biaya_per_kg_pk"])  # termurah, bukan baris pertama
     return (f"Menurut simulasi, {b['pengepul']} paling murah, sekitar {rp(b['biaya_per_kg_pk'])} "
             f"untuk setiap kg padi pecah kulit. {hasil.get('catatan', '')} "
             "Ini hanya perkiraan dari data contoh.")
