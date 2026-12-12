@@ -237,4 +237,24 @@ Isi folder:
 - `models/`: hasil pelatihan (file `.joblib` tidak di-commit)
 - `data/processed/`: data sintetis
 
-Alamat layanan online: (diisi setelah deploy)
+## 9. Alamat layanan online
+
+Layanan model AI berjalan di Azure Container Apps (region Indonesia Central).
+
+- Alamat dasar: https://untung-lestari-ai.livelysea-2207ed92.indonesiacentral.azurecontainerapps.io
+- Dokumentasi Swagger: alamat dasar + `/docs`
+- Cek status: alamat dasar + `/health`
+
+| Endpoint                    | Fungsi                                                               |
+| --------------------------- | -------------------------------------------------------------------- |
+| `GET /health`               | Status layanan dan versi model                                       |
+| `GET /v1/pengepul`          | Daftar pengepul dan harga tipikal                                    |
+| `POST /v1/predict-rendemen` | Prediksi rendemen                                                    |
+| `POST /v1/rank-pengepul`    | Peringkat pengepul (Mode 1 tanpa penawaran, Mode 2 dengan penawaran) |
+| `POST /v1/explain`          | Penjelasan hasil dengan Gen AI                                       |
+
+Catatan penggunaan:
+
+- Layanan berhenti otomatis saat tidak dipakai untuk menghemat biaya. Permintaan pertama setelah itu bisa memakan waktu hingga sekitar satu menit; permintaan berikutnya cepat.
+- Semua angka berasal dari data simulasi (sintetis), bukan data nyata UD Untung Lestari.
+- `/v1/explain` mengembalikan `sumber: "llm"` bila jawaban Gen AI lolos pemeriksaan, atau `sumber: "template"` bila jatuh ke teks cadangan.
